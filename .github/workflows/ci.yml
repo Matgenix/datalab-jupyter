@@ -98,8 +98,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # A local checkout may contain secrets or other private files. This marker
+      # is not needed to build Jupyter, so the check below can detect if the
+      # complete checkout is accidentally copied into the image.
+      - name: Add local source marker
+        run: echo 'datalab-jupyter-source-sentinel' > .docker-image-sentinel
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - name: Build image
+        uses: docker/build-push-action@v6
         with:
           context: .
+          load: true
           push: false
+          tags: datalab-jupyter:test
+      - name: Check that local files do not leak into image layers
+        run: |
+          # Check every layer because published images can be inspected, and
+          # deleting a copied file later does not remove it from earlier layers.
+          sentinel='datalab-jupyter-source-sentinel'
+          image_dir="$(mktemp -d)"
+          trap 'rm -rf "$image_dir"' EXIT
+          docker image save datalab-jupyter:test | tar -xf - -C "$image_dir"
+
+          while IFS= read -r layer; do
+            if tar -xOf "$image_dir/$layer" | grep -aF -- "$sentinel" >/dev/null; then
+              echo "::error::A local source file was stored in a Docker image layer"
+              exit 1
+            fi
+          done < <(jq -r '.[] | .Layers[]' "$image_dir/manifest.json")

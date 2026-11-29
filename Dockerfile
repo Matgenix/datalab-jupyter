@@ -1,12 +1,16 @@
+# syntax=docker/dockerfile:1
+
 FROM jupyterhub/jupyterhub:5.5.0
 
 ARG DOCKERSPAWNER_VERSION=14.0.0
 ARG IDLE_CULLER_VERSION=2.0.0
 ARG JUPYTERLAB_VERSION=4.6.2
 
-COPY . /tmp/datalab-jupyter
-
-RUN python3 -m pip install --no-cache-dir \
+# Use the source files only during installation instead of copying them into
+# the image. This keeps other local files, including possible secrets, out of
+# the image layers.
+RUN --mount=type=bind,source=.,target=/tmp/datalab-jupyter,rw \
+    python3 -m pip install --no-cache-dir \
         "dockerspawner==${DOCKERSPAWNER_VERSION}" \
         "jupyterhub-idle-culler==${IDLE_CULLER_VERSION}" \
         "jupyterlab==${JUPYTERLAB_VERSION}" \
@@ -22,8 +26,7 @@ RUN python3 -m pip install --no-cache-dir \
         "openpyxl<4" \
         "h5py<4" \
         "tqdm<5" \
-        "/tmp/datalab-jupyter[hub,server]" \
-    && rm -rf /tmp/datalab-jupyter
+        "/tmp/datalab-jupyter[hub,server]"
 
 COPY jupyterlab-overrides.json \
     /srv/venv/share/jupyter/lab/settings/overrides.json
