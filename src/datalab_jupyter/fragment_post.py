@@ -130,7 +130,7 @@ def render_renewal_confirmation(handler: Any, authorization_code: str, binding: 
 <head><meta charset="utf-8"><title>Open JupyterLab</title></head>
 <body>
 <h1>Open JupyterLab</h1>
-<p>The stored Datalab access credential associated with this JupyterHub login is nearing expiry.</p>
+<p>Your datalab access from JupyterLab is about to expire.</p>
 <p>Extending access preserves the same server and in-memory computation only when the credential
 and running-server provenance match. Otherwise the server may restart. Continuing without
 extension can also rotate the credential and restart the server when fewer than ten minutes

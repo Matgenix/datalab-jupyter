@@ -157,7 +157,7 @@ class SelectedItemsHandlerTests(unittest.IsolatedAsyncioTestCase):
         exchange = AsyncMock(
             side_effect=[
                 ("lab:one",),
-                web.HTTPError(403, "Invalid or expired notebook launch code"),
+                web.HTTPError(403, "Invalid or expired selection code"),
             ]
         )
 

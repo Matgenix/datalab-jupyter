@@ -25,8 +25,8 @@ _MAX_ITEMS = 20
 _NOTEBOOK_ALLOCATION_ATTEMPTS = 2
 
 
-async def _exchange_selection(code: str) -> tuple[str, ...]:
-    """Exchange a one-time notebook launch code for immutable refcodes."""
+async def _exchange_selection(selection_code: str) -> tuple[str, ...]:
+    """Redeem a selection code for immutable item refcodes."""
     api_url = os.environ.get("DATALAB_API_URL", "").strip()
     tool_access_token = os.environ.get("DATALAB_API_KEY", "").strip()
     if not api_url or not tool_access_token:
@@ -36,7 +36,7 @@ async def _exchange_selection(code: str) -> tuple[str, ...]:
         async with httpx.AsyncClient(timeout=10.0) as client:
             response = await client.post(
                 f"{api_url.rstrip('/')}/{_EXCHANGE_PATH.lstrip('/')}",
-                json={"code": code},
+                json={"code": selection_code},
                 headers={"DATALAB-API-KEY": tool_access_token},
             )
     except httpx.RequestError as exc:
@@ -45,7 +45,7 @@ async def _exchange_selection(code: str) -> tuple[str, ...]:
         ) from exc
 
     if response.status_code in {400, 401, 403, 404, 409, 410}:
-        raise web.HTTPError(403, "Invalid or expired notebook launch code")
+        raise web.HTTPError(403, "Invalid or expired selection code")
     try:
         response.raise_for_status()
         payload = response.json()
@@ -265,16 +265,16 @@ class SelectedItemsHandler(JupyterHandler):
 
     @web.authenticated
     async def post(self) -> None:
-        """Exchange a body-only launch code and create the selected-items notebook."""
+        """Redeem the selection code and create the selected-items notebook."""
 
-        code = (self.get_body_argument("notebook_launch_code", None) or "").strip()
-        if not code:
-            raise web.HTTPError(403, "Invalid or expired notebook launch code")
+        selection_code = (self.get_body_argument("notebook_launch_code", None) or "").strip()
+        if not selection_code:
+            raise web.HTTPError(403, "Invalid or expired selection code")
 
         self.set_header("Cache-Control", "no-store")
         self.set_header("Referrer-Policy", "no-referrer")
 
-        item_refcodes = await _exchange_selection(code)
+        item_refcodes = await _exchange_selection(selection_code)
         try:
             path = await _create_selected_items_notebook(self, item_refcodes)
         except web.HTTPError:

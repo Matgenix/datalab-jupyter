@@ -1,8 +1,7 @@
 # datalab-jupyter
 
-`datalab-jupyter` connects datalab's Tools framework to JupyterHub and to the
-Jupyter user environments started by that Hub. It is not a JupyterLab frontend
-extension.
+`datalab-jupyter` makes JupyterLab available as a standalone tool in datalab
+and configures the Jupyter user servers that JupyterHub starts.
 
 - **Users:** follow [Using JupyterLab](#using-jupyterlab) below.
 - **Deployment administrators:** follow [INSTALL.md](INSTALL.md) for the managed
@@ -21,7 +20,7 @@ console preloads:
 
 ```python
 datalab  # authenticated datalab_api.DatalabClient
-current_user  # launch-time identity, effective role, and group snapshot
+current_user  # launch-time tool context (user ID, display name, role, groups)
 ```
 
 Use `datalab` to access only the data available to your datalab account. The
@@ -32,7 +31,7 @@ tool.
 
 1. Select 1–20 rows in Samples, Inventory, Equipment, or the items in a
    collection.
-2. Choose **Open in notebook** from the selected-items menu.
+2. Choose **Open in notebook** from the **Actions** menu.
 3. Wait for JupyterLab to create a notebook with a dedicated kernel and run its
    visible initialization cell.
 
@@ -50,21 +49,19 @@ these selection variables.
 
 ### Sessions and files
 
-Launching JupyterLab again keeps an eligible running user server when datalab
-returns the exact delegated token already injected into it. When the stored
-credential has one hour or less remaining, the Hub asks whether to **Extend
-Datalab access and open JupyterLab** or **Continue without extending**. Extension
-uses a new 24-hour rolling horizon while preserving the token; the same token can
-never remain valid beyond seven days from its original creation.
+Launching JupyterLab again can keep your running user server when datalab
+reuses its tool access token. When the stored token has one hour or less
+remaining, the Hub asks whether to **Extend Datalab access and open JupyterLab**
+or **Continue without extending**. Renewal can extend the delegated tool session
+for up to 24 hours from the relaunch, within seven days of the session's creation.
 If the confirmation expires or reports that access changed, return to datalab
 and launch JupyterLab again.
 
-Continue normally reuses a credential with at least ten minutes remaining.
-Below that minimum, or when the candidate is invalid or at its hard age cap,
-datalab rotates the credential and the Hub replaces the server once. A matching
-renewed credential retains the server, kernels, terminals, processes, unsaved
-in-memory state, and persistent files. Missing server provenance after a Hub
-restart also causes one conservative replacement.
+**Continue without extending** reuses an eligible token with at least ten
+minutes remaining. If datalab issues a new token, the Hub replaces the user
+server. When the Hub can verify that the running server has the reused token,
+it keeps that server, its kernels, terminals, and unsaved in-memory state.
+A Hub restart can require one server replacement.
 
 The Hub account is bound to the immutable datalab user authorized during the
 launch. To switch datalab accounts in one browser profile, first sign out of
@@ -73,17 +70,16 @@ never switches an existing Hub account automatically. One browser cookie
 context can have one outstanding launch; starting another makes the older
 callback fail and require relaunch.
 
-Each successful launch opens a new native JupyterLab workspace. A workspace
-keeps its own browser layout, but it is not a separate server, security boundary,
-or compute environment. Selected-items launches additionally create a separate
-notebook, kernel, and Jupyter session within the shared user server.
+Each successful launch opens a new JupyterLab workspace with its own browser
+layout. All your workspaces share one user server. **Open in notebook**
+launches also create a notebook, kernel, and Jupyter session on that server.
 
 | Object | Per launch? | Isolation model |
 |---|---:|---|
-| Single-user server/container | No — one default server per datalab user | Shared process and resource boundary |
+| User server/container | No, one default server per datalab user | Shared process and resource boundary |
 | Persistent volume/files | No | Shared |
 | JupyterLab workspace | Yes | Browser layout only |
-| Selected notebook/kernel/session | Yes, for selected-items launches | Separate kernel; shared server, resources, and token |
+| Notebook, kernel, and Jupyter session | Yes, for **Open in notebook** launches | Separate kernel on the shared user server |
 
 Use JupyterLab's **Running Terminals and Kernels** panel when you want to inspect
 or stop accumulated kernels and terminals. Workspaces are not automatically
@@ -103,7 +99,7 @@ lmfit, uncertainties, Pint, openpyxl, h5py, tqdm, and a compatible NumPy.
 Deployment administrators may provide a different single-user image.
 
 Contact the deployment administrator if JupyterLab is absent from
-the complete Tools catalog or the Hub fails to start.
+**Tools → All tools** or the Hub fails to start.
 
 ## Integration overview
 
@@ -115,26 +111,25 @@ The distribution has three independently installable components:
 - `datalab-jupyter[server]`: Jupyter Server and IPython integration in each user
   environment.
 
-The provider issues a pending **service launch request code**. The Hub keeps an
-RFC 7636 verifier in a five-minute, signed, HttpOnly callback cookie and sends
-only its unpadded `S256` challenge to datalab's fixed browser authorization
-route. datalab matches that request to the current datalab browser user and
-returns a different **service authorization code**. The Hub then exchanges the
-authorization code and verifier with shared confidential-client credentials,
-binding any existing Hub subject before datalab issues or replaces a delegated
-token. It stores the authoritative temporary token and expiry in encrypted
-JupyterHub authentication state and injects the token only into the matching
-user server. Fragment-clearing pages submit both browser handoffs through
-same-origin, XSRF-protected POST requests; no handoff credential is placed in a
-query string.
+The tool provider issues a **launch code**. JupyterHub sends the launch code
+and PKCE `S256` challenge to datalab's browser authorization route. It keeps
+the verifier in a five-minute, signed, HttpOnly callback cookie. datalab
+checks the signed-in user and returns an **authorization code**. The Hub
+exchanges that code with the verifier and client credentials. An existing
+Hub login supplies the expected immutable datalab user ID. The Hub stores
+the tool access token and expiry in encrypted authentication state and
+injects the token into the matching user server.
 
-Hub credential exchanges remain serialized so that concurrent launches cannot
-persist stale or revoked authentication state. The Hub bounds this critical
-section to eight admitted requests: one active exchange and at most seven
-waiters. Requests beyond that capacity fail immediately, and waiters fail after
-two seconds, rather than forming an unbounded in-process queue. This is a local
-availability safeguard, not a replacement for reverse-proxy request-size and
-rate limits; see [INSTALL.md](INSTALL.md).
+For **Open in notebook**, the provider also returns a **selection code**,
+carried in the `notebook_launch_code` field. The user server redeems it with
+its tool access token to get the selected item refcodes and load the items
+through the datalab API. Browser handoff pages clear codes from URL fragments
+and submit them in same-origin POST requests. The Jupyter pages use XSRF
+protection.
+
+The Hub serializes authorization code exchanges to avoid persisting stale or
+revoked authentication state during concurrent launches. See the queue limits
+and proxy settings in [INSTALL.md](INSTALL.md#5-configure-the-reverse-proxy).
 
 Provider, Hub, and server versions must be upgraded together. Installation does
 not itself start JupyterHub; the deployment chooses either the managed companion

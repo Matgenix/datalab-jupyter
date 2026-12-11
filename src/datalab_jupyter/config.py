@@ -1,4 +1,4 @@
-"""Environment-owned configuration shared by the Datalab–Jupyter components."""
+"""Environment settings shared by the datalab and JupyterHub integration."""
 
 import os
 from dataclasses import dataclass
@@ -72,7 +72,7 @@ def _http_base_url(name: str, *, allow_insecure: bool = False) -> str | None:
 
 @dataclass(frozen=True)
 class PluginSettings:
-    """Configuration used by the provider installed in the Datalab API."""
+    """Configuration used by the tool provider in the datalab API."""
 
     client_id: str
     client_secret: str
@@ -80,8 +80,9 @@ class PluginSettings:
     public_url: str | None
 
     def browser_url(self, app_url: str | None) -> str:
-        """Return the browser-facing JupyterHub base URL."""
+        """Return the JupyterHub public URL."""
 
+        # The provider gives the legacy EXTERNAL_URL setting precedence.
         if self.external_url is not None:
             return self.external_url
         if self.public_url is not None:

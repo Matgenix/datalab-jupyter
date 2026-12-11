@@ -1,7 +1,8 @@
 <div style="border-left: 5px solid #20a779; background: #f4faf8; padding: 1rem 1.25rem;">
 <strong>Connected to datalab</strong><br>
 Every Python kernel already contains <code>datalab</code>, an authenticated
-<code>DatalabClient</code>, and <code>current_user</code>, a snapshot of your identity.
+<code>DatalabClient</code>, and <code>current_user</code>, the tool context
+with your identity, role, and groups at launch.
 You do not need to log in or create an API key. Calls made with <code>datalab</code>
 use your current datalab permissions.
 
@@ -10,7 +11,7 @@ use your current datalab permissions.
 <div style="margin-top: 0.75rem;">
 <p>Run these examples in a Python code cell. They only read data.</p>
 
-<p><strong>See your current-user information</strong></p>
+<p><strong>See your launch-time tool context</strong></p>
 <pre><code>current_user</code></pre>
 
 <p><strong>List samples you can access</strong></p>
@@ -39,8 +40,8 @@ Only data permitted for your current account is returned.
 permissions on every API request.
 </p>
 <p>
-If your session expires, stop your Jupyter server and launch JupyterLab again
-from the datalab <strong>Tools</strong> menu.
+If your delegated tool session expires, launch JupyterLab again from the
+datalab <strong>Tools</strong> menu.
 </p>
 <p>
 <a

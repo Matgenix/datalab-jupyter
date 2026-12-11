@@ -1,4 +1,4 @@
-"""datalab tool provider and JupyterHub launch-code exchange."""
+"""JupyterLab tool provider and JupyterHub authorization code exchange."""
 
 import hmac
 import re
@@ -40,23 +40,23 @@ def _distribution_version() -> str:
         return "0.1.0"
 
 
-def _login_url(code: str, settings: PluginSettings) -> str:
+def _login_url(launch_code: str, settings: PluginSettings) -> str:
     base_url = settings.browser_url(CONFIG.APP_URL)
     login_url = f"{base_url.rstrip('/')}/hub/datalab-login"
-    return f"{login_url}#{urlencode({'datalab_launch_code': code})}"
+    return f"{login_url}#{urlencode({'datalab_launch_code': launch_code})}"
 
 
 def _callback_url(settings: PluginSettings, *, allow_insecure_http: bool = False) -> str:
     base_url = validate_http_base_url(
         settings.browser_url(CONFIG.APP_URL),
-        name="Datalab Jupyter public URL",
+        name="JupyterHub public URL",
         allow_insecure=allow_insecure_http,
     )
     return f"{base_url}/hub/datalab-callback"
 
 
 class JupyterToolProvider(ToolProvider):
-    """Standalone JupyterLab provider installed through the tool-plugin registry."""
+    """Expose JupyterLab as a standalone tool in datalab."""
 
     id = "jupyter"
     metadata = ToolMetadata(
@@ -93,7 +93,8 @@ class JupyterToolProvider(ToolProvider):
         )
 
     def launch(self, context: ToolContext, grants: ToolLaunchGrantIssuer) -> str:
-        code = grants.issue_service_launch(
+        """Issue a launch code and open JupyterHub's login page."""
+        launch_code = grants.issue_service_launch(
             self.settings.client_id,
             _callback_url(
                 self.settings,
@@ -103,7 +104,7 @@ class JupyterToolProvider(ToolProvider):
             session_policy=ToolSessionPolicy.REUSE_OR_REPLACE,
             allow_session_renewal=True,
         )
-        return _login_url(code, self.settings)
+        return _login_url(launch_code, self.settings)
 
 
 @JUPYTER_BLUEPRINT.after_request
@@ -116,9 +117,9 @@ def disable_exchange_caching(response):
 
 @JUPYTER_BLUEPRINT.route("/exchange", methods=["POST"])
 def exchange_jupyter_launch_code():
-    """Exchange one browser-authorized code for a delegated datalab tool session."""
+    """Exchange an authorization code and PKCE verifier for a delegated tool session."""
 
-    # The exchange carries short codes, an optional user ID, and a renewal flag.
+    # The body carries an authorization code, PKCE verifier, and optional user ID and renewal flag.
     limit = 4 * 1024
     if request.max_content_length is not None:
         limit = min(limit, request.max_content_length)
@@ -180,7 +181,7 @@ def exchange_jupyter_launch_code():
         renew_existing_session=renew_existing_session,
     )
     if exchange is None:
-        return jsonify({"status": "error", "message": "Invalid or expired authorization"}), 400
+        return jsonify({"status": "error", "message": "Invalid or expired authorization code"}), 400
 
     response_payload = {
         "user_id": exchange.context.user_id,
@@ -193,6 +194,7 @@ def exchange_jupyter_launch_code():
         "session_renewed": exchange.session_renewed,
     }
     if exchange.selection is not None:
+        # Keep the existing response field name for the selection code.
         response_payload["notebook_launch_code"] = issue_tool_selection_code(
             user_id=exchange.context.user_id,
             tool_id=JupyterToolProvider.id,

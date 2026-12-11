@@ -1,4 +1,4 @@
-"""Preload the current datalab identity and API client in every IPython kernel."""
+"""Preload the datalab client and launch-time tool context in IPython."""
 
 
 def _load_datalab_objects() -> tuple[object, dict[str, object]]:
@@ -10,8 +10,8 @@ def _load_datalab_objects() -> tuple[object, dict[str, object]]:
 
     api_url = os.environ.get("DATALAB_API_URL", "").strip()
     current_user_json = os.environ.get("DATALAB_CURRENT_USER_JSON", "").strip()
-    api_key = os.environ.get("DATALAB_API_KEY", "").strip()
-    if not api_url or not current_user_json or not api_key:
+    tool_access_token = os.environ.get("DATALAB_API_KEY", "").strip()
+    if not api_url or not current_user_json or not tool_access_token:
         raise RuntimeError(
             "The datalab kernel environment is incomplete. "
             "Stop this server and launch JupyterLab again from datalab."
@@ -20,9 +20,9 @@ def _load_datalab_objects() -> tuple[object, dict[str, object]]:
     try:
         user = json.loads(current_user_json)
     except json.JSONDecodeError as exc:
-        raise RuntimeError("The datalab current-user snapshot is invalid.") from exc
+        raise RuntimeError("The launch-time tool context is invalid.") from exc
     if not isinstance(user, dict) or not user.get("id"):
-        raise RuntimeError("The datalab current-user snapshot is incomplete.")
+        raise RuntimeError("The launch-time tool context is incomplete.")
 
     client = DatalabClient(api_url)
     shell = get_ipython()
@@ -39,7 +39,7 @@ def _load_datalab_objects() -> tuple[object, dict[str, object]]:
         shell.banner2 = (
             "Connected to datalab.\n"
             "Preloaded objects: datalab (authenticated client) and "
-            "current_user (identity snapshot).\n"
+            "current_user (launch-time tool context).\n"
         )
 
     return client, user

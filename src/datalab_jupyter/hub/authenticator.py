@@ -1,4 +1,4 @@
-"""Authenticate JupyterHub users with single-use datalab tool launch grants."""
+"""Authenticate JupyterHub users through the datalab standalone tool handoff."""
 
 import asyncio
 import base64
@@ -50,10 +50,10 @@ _HANDOFF_CODE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$", re.ASCII)
 _PKCE_VERIFIER_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{43,128}$", re.ASCII)
 _USER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$", re.ASCII)
 _INVALID_LAUNCH_MESSAGE = (
-    "This launch is invalid or has expired. Return to Datalab and launch JupyterLab again."
+    "This launch is invalid or has expired. Return to datalab and launch JupyterLab again."
 )
 _BUSY_LAUNCH_MESSAGE = (
-    "Jupyter authentication is temporarily busy. Return to Datalab and launch JupyterLab again."
+    "Jupyter authentication is temporarily busy. Return to datalab and launch JupyterLab again."
 )
 
 
@@ -116,7 +116,7 @@ class _ExchangeResponse:
     expires_at: str
     session_reused: bool = False
     session_renewed: bool = False
-    notebook_launch_code: str | None = None
+    notebook_launch_code: str | None = None  # The selection code in the exchange response.
 
     @classmethod
     def from_payload(cls, payload: Any) -> "_ExchangeResponse":
@@ -178,7 +178,7 @@ class _ExchangeResponse:
 
 
 class DatalabLoginHandler(LoginHandler):
-    """Start a browser-bound Datalab authorization from a pending launch."""
+    """Start datalab browser authorization using a launch code."""
 
     async def get(self) -> None:
         """Render the credential-free fragment-to-POST bootstrap."""
@@ -186,12 +186,12 @@ class DatalabLoginHandler(LoginHandler):
         self.finish(render_fragment_post(self, "datalab_launch_code"))
 
     async def post(self) -> None:
-        """Create the PKCE proof and redirect to the fixed Datalab authorization route."""
+        """Create the PKCE challenge and open the datalab authorization route."""
 
         set_launch_page_headers(self)
         self.statsd.incr("login.request")
-        code = self.get_body_argument("datalab_launch_code", None) or ""
-        if not _HANDOFF_CODE_PATTERN.fullmatch(code):
+        launch_code = self.get_body_argument("datalab_launch_code", None) or ""
+        if not _HANDOFF_CODE_PATTERN.fullmatch(launch_code):
             raise web.HTTPError(403, _INVALID_LAUNCH_MESSAGE)
 
         code_verifier = secrets.token_urlsafe(32)
@@ -210,7 +210,7 @@ class DatalabLoginHandler(LoginHandler):
         )
         fragment = urlencode(
             {
-                "datalab_launch_code": code,
+                "datalab_launch_code": launch_code,
                 "code_challenge": code_challenge,
                 "code_challenge_method": "S256",
             }
@@ -242,7 +242,7 @@ class DatalabLoginHandler(LoginHandler):
         return cookie_path, urlsplit(public_url).scheme == "https"
 
     def _read_pkce_verifier(self) -> str:
-        """Read and validate the short-lived signed verifier cookie."""
+        """Read the PKCE verifier from its short-lived signed cookie."""
         value = self.get_secure_cookie(
             _PKCE_COOKIE_NAME,
             max_age_days=_PKCE_COOKIE_MAX_AGE_DAYS,
@@ -269,7 +269,7 @@ class DatalabLoginHandler(LoginHandler):
         )
 
     async def _callback_post(self) -> None:
-        """Complete a PKCE-bound authorization submitted by the callback bootstrap."""
+        """Handle the authorization code submitted by the callback page."""
 
         set_launch_page_headers(self)
         self.statsd.incr("login.request")
@@ -296,7 +296,7 @@ class DatalabLoginHandler(LoginHandler):
             return
 
         if renewal_choice not in {"true", "false"} or not renewal_binding:
-            raise web.HTTPError(400, "Invalid Datalab access extension choice")
+            raise web.HTTPError(400, "Invalid datalab access extension choice")
         await self._authenticate_and_redirect(
             authorization_code,
             code_verifier=code_verifier,
@@ -314,7 +314,7 @@ class DatalabLoginHandler(LoginHandler):
         renew_existing_session: bool,
         confirmation_binding: str | None = None,
     ) -> None:
-        """Exchange one authorization, reconcile the user server, and complete the handoff."""
+        """Exchange the authorization code, then reconcile the user server."""
 
         self.set_header("Cache-Control", "no-store")
         self.set_header("Referrer-Policy", "no-referrer")
@@ -368,7 +368,7 @@ class DatalabLoginHandler(LoginHandler):
 
         exchange = self._datalab_exchange
         self._clear_pkce_verifier()
-        notebook_launch_code = exchange.notebook_launch_code
+        selection_code = exchange.notebook_launch_code
         lifecycle_lock = self._lifecycle_lock(user)
         async with lifecycle_lock:
             await self._reconcile_server(
@@ -387,17 +387,17 @@ class DatalabLoginHandler(LoginHandler):
                 token=exchange.tool_access_token,
                 api_url=self.authenticator.api_url.rstrip("/"),
             )
-            if notebook_launch_code is None:
+            if selection_code is None:
                 next_url = workspace_url(user.url)
             else:
                 next_url = (
                     f"{url_path_join(user.url, 'datalab/open-selected')}#"
-                    f"{urlencode({'notebook_launch_code': notebook_launch_code})}"
+                    f"{urlencode({'notebook_launch_code': selection_code})}"
                 )
             self.redirect(next_url, status=303)
 
     async def _existing_subject(self) -> str | None:
-        """Recover and cross-check the immutable subject of an existing Hub login."""
+        """Recover and check the immutable datalab user ID for an existing Hub login."""
         user = self.current_user
         if user is None:
             return None
@@ -486,7 +486,7 @@ class DatalabLoginHandler(LoginHandler):
         binding: str,
     ) -> None:
         if candidate is None:
-            raise web.HTTPError(409, "Datalab access changed; launch JupyterLab again")
+            raise web.HTTPError(409, "datalab access changed. Launch JupyterLab again.")
         signed_mac = web.decode_signed_value(
             self._cookie_secret(),
             _CONFIRMATION_NAME,
@@ -495,7 +495,7 @@ class DatalabLoginHandler(LoginHandler):
         )
         expected_mac = self._confirmation_mac(code, candidate)
         if signed_mac is None or not hmac.compare_digest(signed_mac, expected_mac):
-            raise web.HTTPError(409, "Datalab access changed; launch JupyterLab again")
+            raise web.HTTPError(409, "datalab access changed. Launch JupyterLab again.")
 
     @staticmethod
     def _lifecycle_lock(user: Any) -> asyncio.Lock:
@@ -663,12 +663,12 @@ class DatalabCallbackHandler(DatalabLoginHandler):
 
 
 class DatalabAuthenticator(Authenticator):
-    """Exchange a browser-authorized Datalab code for a tool access token."""
+    """Authenticate a Hub login by exchanging a datalab authorization code."""
 
     api_url = Unicode(config=True, help="Internal datalab API URL.")
-    browser_api_url = Unicode(config=True, help="Trusted browser-facing datalab API base URL.")
-    client_id = Unicode(config=True, help="JupyterHub integration client identifier.")
-    client_secret = Unicode(config=True, help="JupyterHub integration client secret.")
+    browser_api_url = Unicode(config=True, help="Browser-facing datalab API URL for authorization.")
+    client_id = Unicode(config=True, help="Client ID shared by the Hub and tool provider.")
+    client_secret = Unicode(config=True, help="Client secret shared by the Hub and tool provider.")
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -704,7 +704,7 @@ class DatalabAuthenticator(Authenticator):
         return f"{self.browser_api_url.rstrip('/')}{BROWSER_AUTHORIZATION_PATH}"
 
     def login_url(self, base_url: str) -> str:
-        """Return the handler that always performs launch-code authentication."""
+        """Return the handler that starts browser authorization."""
 
         return url_path_join(base_url, "datalab-login")
 
@@ -726,7 +726,7 @@ class DatalabAuthenticator(Authenticator):
     async def authenticate(
         self, handler: Any, data: dict[str, str] | None = None
     ) -> dict[str, Any] | None:
-        """Exchange an authorized code for Datalab identity and a delegated tool session."""
+        """Exchange an authorization code for tool context and a delegated tool session."""
 
         authorization_code = getattr(handler, "_datalab_authorization_code", None) or ""
         code_verifier = getattr(handler, "_datalab_code_verifier", None) or ""
@@ -767,32 +767,35 @@ class DatalabAuthenticator(Authenticator):
                         headers=headers,
                     )
         except (httpx.RequestError, TimeoutError) as exc:
-            self.log.error("Unable to reach the datalab launch code exchange endpoint: %s", exc)
+            self.log.error("Unable to reach the datalab authorization code exchange: %s", exc)
             raise web.HTTPError(503, "datalab authentication is temporarily unavailable") from exc
 
         if response.status_code in {400, 401, 403, 404, 409, 410}:
-            self.log.warning("datalab rejected a Jupyter launch code (%s)", response.status_code)
+            self.log.warning(
+                "datalab rejected the JupyterHub authorization code exchange (%s)",
+                response.status_code,
+            )
             return None
 
         try:
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPStatusError, ValueError) as exc:
-            self.log.error("Invalid datalab launch code exchange response: %s", exc)
+            self.log.error("Invalid datalab authorization code exchange response: %s", exc)
             raise web.HTTPError(502, "datalab returned an invalid authentication response") from exc
 
         try:
             exchange = _ExchangeResponse.from_payload(payload)
         except ValueError as exc:
-            self.log.error("Invalid datalab launch response: %s", exc)
+            self.log.error("Invalid datalab authorization code exchange data: %s", exc)
             raise web.HTTPError(502, "datalab returned invalid authentication data") from exc
         if _is_expired(exchange.expires_at):
             return None
         if exchange.session_reused and exchange.tool_access_token != candidate:
-            self.log.error("datalab claimed reuse with a different delegated token")
+            self.log.error("datalab reported session reuse with a different tool access token")
             raise web.HTTPError(502, "datalab returned invalid authentication data")
         if expected_user_id is not None and exchange.user_id != expected_user_id:
-            self.log.error("datalab returned a different user than the existing Hub subject")
+            self.log.error("datalab returned a different user ID for the existing Hub login")
             raise web.HTTPError(502, "datalab returned invalid authentication data")
 
         handler._datalab_exchange = exchange
