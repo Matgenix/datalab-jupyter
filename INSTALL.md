@@ -47,6 +47,9 @@ does not start JupyterHub. Use datalab's generic
 [plugin operations guide](https://docs.datalab-org.io/en/latest/plugins/#installing-and-maintaining-plugins)
 for provider rollback, removal, and `TOOLS.DISABLED` or `TOOLS.ORDER`.
 
+The provider exchange accepts request bodies up to 4 KiB and returns HTTP 413
+for larger bodies. The provider requires Flask 3.1 or later in the datalab API.
+
 ### 3. Configure the shared integration
 
 Give the API and Hub the same client ID and secret. The secret must contain at

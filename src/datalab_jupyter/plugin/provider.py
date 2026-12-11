@@ -18,6 +18,7 @@ from pydatalab.tools import (
     exchange_authorized_service_launch_code,
     issue_tool_selection_code,
 )
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from datalab_jupyter.config import (
     PluginSettings,
@@ -117,7 +118,22 @@ def disable_exchange_caching(response):
 def exchange_jupyter_launch_code():
     """Exchange one browser-authorized code for a delegated datalab tool session."""
 
-    payload = request.get_json(silent=True)
+    # The exchange carries short codes, an optional user ID, and a renewal flag.
+    limit = 4 * 1024
+    if request.max_content_length is not None:
+        limit = min(limit, request.max_content_length)
+    try:
+        if request.content_length is None:
+            # Read one extra byte to detect overflow on a lengthless stream.
+            request.max_content_length = limit + 1
+            if len(request.get_data()) > limit:
+                raise RequestEntityTooLarge
+        request.max_content_length = limit
+        payload = request.get_json(silent=True)
+    except RequestEntityTooLarge:
+        return jsonify(
+            {"status": "error", "message": "Jupyter exchange request is too large."}
+        ), 413
     allowed_fields = {
         "authorization_code",
         "code_verifier",

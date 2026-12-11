@@ -207,6 +207,18 @@ class ProviderTests(TestCase):
                 ],
             )
 
+    def test_exchange_rejects_an_oversized_body_before_loading_settings(self):
+        app = Flask(__name__)
+        app.register_blueprint(JUPYTER_BLUEPRINT, url_prefix="/tool")
+        with patch.object(provider_module, "load_plugin_settings") as load_settings:
+            response = app.test_client().post(
+                "/tool/exchange", data=b"x" * (4 * 1024 + 1), content_type="application/json"
+            )
+
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        load_settings.assert_not_called()
+
     def test_exchange_rejects_malformed_or_unsupported_json(self):
         settings = SimpleNamespace(
             client_id="jupyter-client",

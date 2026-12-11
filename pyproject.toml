@@ -13,7 +13,7 @@ authors = [{ name = "datalab development team", email = "dev@datalab-org.io" }]
 dependencies = []
 
 [project.optional-dependencies]
-plugin = []
+plugin = ["Flask ~= 3.1"]
 hub = ["httpx>=0.28,<0.29", "jupyterhub>=5.5,<5.6"]
 server = [
     "datalab-api>=0.5,<0.6",
